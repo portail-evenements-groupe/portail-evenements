@@ -1,11 +1,11 @@
-# Portail d'événements – CI/CD avec Azure Static Web Apps et GitHub Actions
+# Portail d'événements – CI/CD avec Azure Storage (site web statique) et GitHub Actions
 
 Portail statique (HTML, CSS, JavaScript) qui liste des événements, avec une chaîne CI/CD :
 
 | Ce qu'on démontre | Comment |
 |---|---|
-| Une pull request crée une URL de préversion | Le job `build_and_deploy` publie la PR dans un environnement de préversion Azure ; l'URL est commentée automatiquement sur la PR. |
-| Un test en échec bloque la publication | `build_and_deploy` a `needs: test` : si `npm test` échoue, le déploiement ne s'exécute pas. La protection de branche empêche aussi la fusion. |
+| Une pull request crée une URL de préversion | Le job `deploy` publie la PR dans le dossier `pr-<n°>/` du site statique ; l'URL est commentée automatiquement sur la PR. |
+| Un test en échec bloque la publication | `deploy` a `needs: test` : si `npm test` échoue, le déploiement ne s'exécute pas. La protection de branche empêche aussi la fusion. |
 | La fusion d'une version validée déclenche le déploiement | La fusion dans `main` produit un `push` sur `main`, qui relance tests puis déploiement en production. |
 
 ## Structure
@@ -17,9 +17,8 @@ src/                        site publié tel quel (aucune étape de build)
   js/events.js              logique métier (tri, filtres, recherche, validation)
   js/app.js                 affichage dans la page
   data/events.json          les événements (à modifier pour ajouter un événement)
-  staticwebapp.config.json  configuration Azure Static Web Apps
 tests/                      tests automatisés (runner intégré à Node, aucune dépendance)
-.github/workflows/azure-static-web-apps.yml   pipeline CI/CD
+.github/workflows/ci-cd.yml   pipeline CI/CD
 ```
 
 ## En local
@@ -33,53 +32,75 @@ npm start    # sert le site sur http://localhost:3000
 
 Ouvrir `index.html` directement (file://) ne fonctionne pas, car le navigateur bloque le chargement de `events.json` : il faut passer par un petit serveur comme `npm start`.
 
+## Pourquoi Azure Storage et pas Azure Static Web Apps
+
+Le sujet propose Azure Static Web Apps (plan Free). Sur notre abonnement **Azure for Students**, une stratégie imposée par Microsoft (*Allowed resource deployment regions*) refuse la création d'une Static Web App dans toutes les régions proposées. Nous utilisons donc l'option équivalente et gratuite (ou presque) : le **site web statique d'un compte de stockage Azure**, dans une région autorisée (`francecentral`). La chaîne CI/CD reste la même :
+
+| Static Web Apps | Ici (Azure Storage) |
+|---|---|
+| Environnement de préversion par PR | Dossier `pr-<n°>/` dans le conteneur `$web` |
+| Jeton de déploiement | Connexion OIDC GitHub → Azure (aucun secret de mot de passe) |
+| Suppression à la fermeture de la PR | Job `close_pull_request` qui supprime `pr-<n°>/` |
+
 ## Mise en place sur Azure
 
-### 1. Pousser le code sur GitHub
+Toutes les commandes se lancent dans **Azure Cloud Shell** (Bash) depuis le portail.
 
-Créer un dépôt GitHub (par exemple `portail-evenements`), puis y pousser ce dossier sur la branche `main`.
+### 1. Compte de stockage avec site web statique
 
-### 2. Créer la Static Web App (plan Free)
+```bash
+RG=rg-portail-evenements; LOC=francecentral; SA=portailevt$RANDOM
+az group create -n $RG -l $LOC
+az storage account create -n $SA -g $RG -l $LOC --sku Standard_LRS --kind StorageV2
+az storage blob service-properties update --account-name $SA --static-website   --index-document index.html --404-document index.html --auth-mode key
+az storage account show -n $SA -g $RG --query primaryEndpoints.web -o tsv   # URL du site
+```
 
-1. Sur le [portail Azure](https://portal.azure.com), chercher **Static Web Apps** puis **Créer**.
-2. Renseigner :
-   - **Abonnement** : Azure for Students (ou le vôtre).
-   - **Groupe de ressources** : en créer un, par exemple `rg-portail-evenements`.
-   - **Nom** : `portail-evenements`.
-   - **Type de plan** : **Free**.
-   - **Source de déploiement** : choisir **Other** (« Autre »).
-3. **Vérifier + créer**, puis **Créer**.
+### 2. Identité GitHub (OIDC, sans mot de passe)
 
-Pourquoi « Other » plutôt que « GitHub » : avec « GitHub », Azure ajoute son propre fichier de workflow dans le dépôt, sans job de tests. Avec « Other », on garde notre workflow, où les tests conditionnent le déploiement. *(Si vous avez déjà choisi « GitHub », supprimez le fichier ajouté par Azure dans `.github/workflows/` et gardez `azure-static-web-apps.yml`, en adaptant le nom du secret.)*
+```bash
+REPO=<organisation>/<dépôt>
+APP=$(az ad app create --display-name gh-portail-evenements --query appId -o tsv)
+az ad sp create --id $APP
+az ad app federated-credential create --id $APP --parameters "{\"name\":\"gh-main\",\"issuer\":\"https://token.actions.githubusercontent.com\",\"subject\":\"repo:$REPO:ref:refs/heads/main\",\"audiences\":[\"api://AzureADTokenExchange\"]}"
+az ad app federated-credential create --id $APP --parameters "{\"name\":\"gh-pr\",\"issuer\":\"https://token.actions.githubusercontent.com\",\"subject\":\"repo:$REPO:pull_request\",\"audiences\":[\"api://AzureADTokenExchange\"]}"
+az role assignment create --assignee $APP --role "Storage Blob Data Contributor"   --scope $(az storage account show -n $SA -g $RG --query id -o tsv)
+az role assignment create --assignee $APP --role Reader --scope $(az group show -n $RG --query id -o tsv)
+```
 
-### 3. Ajouter le jeton de déploiement dans GitHub
+### 3. Secrets et variable dans GitHub
 
-1. Dans Azure, ouvrir la Static Web App, puis **Vue d'ensemble** > **Gérer le jeton de déploiement**, et copier le jeton.
-2. Dans GitHub : **Settings** > **Secrets and variables** > **Actions** > **New repository secret**.
-   - **Name** : `AZURE_STATIC_WEB_APPS_API_TOKEN`
-   - **Secret** : coller le jeton.
+**Settings** > **Secrets and variables** > **Actions** :
 
-Le jeton ne doit jamais être écrit dans le code ni dans le README.
+| Type | Nom | Valeur |
+|---|---|---|
+| Secret | `AZURE_CLIENT_ID` | `$APP` |
+| Secret | `AZURE_TENANT_ID` | `az account show --query tenantId -o tsv` |
+| Secret | `AZURE_SUBSCRIPTION_ID` | `az account show --query id -o tsv` |
+| Variable | `AZURE_STORAGE_ACCOUNT` | `$SA` |
+
+Aucun mot de passe ni clé n'est stocké : GitHub obtient un jeton temporaire auprès d'Azure à chaque exécution.
 
 ### 4. Bloquer la fusion si les tests échouent (protection de branche)
 
-Dans GitHub : **Settings** > **Branches** > **Add branch protection rule** (ou **Rules** > **Rulesets**) pour `main` :
-- cocher **Require a pull request before merging** ;
-- cocher **Require status checks to pass before merging** et ajouter le check **Tests** (il apparaît après une première exécution du workflow).
+Dans GitHub : **Settings** > **Branches** pour `main` :
+- **Require a pull request before merging** ;
+- **Require status checks to pass before merging** avec le check **Tests**.
 
 Sans cette règle, le déploiement est quand même bloqué par `needs: test`, mais GitHub laisserait fusionner une PR en échec.
 
 ### 5. Premier déploiement
 
-Pousser sur `main` (ou relancer le workflow dans l'onglet **Actions**). L'URL de production s'affiche dans la Vue d'ensemble de la Static Web App et dans les logs du job.
+Pousser sur `main` (ou relancer le workflow dans l'onglet **Actions**). L'URL de production s'affiche dans le résumé du job.
 
 ## Scénario de démonstration
 
-1. **Préversion** : créer une branche, modifier `src/data/events.json` (ajouter un événement), ouvrir une PR vers `main`. Après les tests, le bot commente la PR avec une URL du type `https://<nom>-<n°PR>.<région>.azurestaticapps.net`.
+1. **Préversion** : créer une branche, modifier `src/data/events.json` (ajouter un événement), ouvrir une PR vers `main`. Après les tests, le bot commente la PR avec une URL du type `https://<compte>.z28.web.core.windows.net/pr-<n°PR>/`.
 2. **Test en échec** : sur une autre branche, retirer le `titre` d'un événement dans `events.json` (ou casser une fonction de `events.js`) et ouvrir une PR. Le job **Tests** échoue, le job de déploiement est marqué *skipped*, aucune préversion n'est créée, et le bouton de fusion est bloqué.
-3. **Déploiement** : corriger, laisser les tests passer, fusionner la PR. Le push sur `main` relance les tests puis déploie en production. À la fermeture de la PR, son environnement de préversion est supprimé.
+3. **Déploiement** : corriger, laisser les tests passer, fusionner la PR. Le push sur `main` relance les tests puis déploie en production. À la fermeture de la PR, son dossier de préversion est supprimé.
 
-## Limites du plan Free (à vérifier sur la doc Azure, elles peuvent changer)
+## Coût et limites
 
-- 3 environnements de préversion au maximum en même temps : fermer les vieilles PR pour libérer de la place.
-- Les PR venant d'un fork n'ont pas de préversion (le secret n'est pas accessible). Travailler avec des branches du même dépôt.
+- Stockage LRS de quelques Ko : quelques centimes par mois au plus, pris sur le crédit Azure for Students.
+- Pas de HTTPS sur un domaine personnalisé sans Azure CDN/Front Door (l'URL `*.web.core.windows.net` est déjà en HTTPS).
+- Les PR venant d'un fork n'ont pas de préversion (pas d'accès aux secrets). Travailler avec des branches du même dépôt.
