@@ -1,0 +1,105 @@
+name: CI/CD - Portail d'événements
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    types: [opened, synchronize, reopened, closed]
+    branches: [main]
+
+permissions:
+  id-token: write
+  contents: read
+  pull-requests: write
+
+env:
+  STORAGE_ACCOUNT: ${{ vars.AZURE_STORAGE_ACCOUNT }}
+
+jobs:
+  test:
+    name: Tests
+    if: github.event_name == 'push' || github.event.action != 'closed'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm test
+
+  deploy:
+    name: Déploiement Azure Storage
+    needs: test
+    if: github.event_name == 'push' || github.event.action != 'closed'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Connexion à Azure (OIDC, sans mot de passe)
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Choisir la cible (production ou préversion)
+        id: cible
+        run: |
+          WEB=$(az storage account show -n "$STORAGE_ACCOUNT" --query primaryEndpoints.web -o tsv)
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            DOSSIER="pr-${{ github.event.number }}"
+            echo "dossier=$DOSSIER" >> "$GITHUB_OUTPUT"
+            echo "url=${WEB}${DOSSIER}/" >> "$GITHUB_OUTPUT"
+          else
+            echo "dossier=" >> "$GITHUB_OUTPUT"
+            echo "url=${WEB}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Publier la préversion dans pr-N/
+        if: github.event_name == 'pull_request'
+        run: |
+          az storage blob delete-batch --account-name "$STORAGE_ACCOUNT" --auth-mode login \
+            -s '$web' --pattern "${{ steps.cible.outputs.dossier }}/*"
+          az storage blob upload-batch --account-name "$STORAGE_ACCOUNT" --auth-mode login \
+            -d '$web' -s src --destination-path "${{ steps.cible.outputs.dossier }}" --overwrite
+
+      - name: Publier en production
+        if: github.event_name == 'push'
+        run: |
+          az storage blob upload-batch --account-name "$STORAGE_ACCOUNT" --auth-mode login \
+            -d '$web' -s src --overwrite
+
+      - name: URL publiée
+        run: |
+          echo "Site disponible sur ${{ steps.cible.outputs.url }}"
+          echo "Site disponible sur ${{ steps.cible.outputs.url }}" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Commenter l'URL de préversion sur la PR
+        if: github.event_name == 'pull_request'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const body = `Préversion disponible : ${{ steps.cible.outputs.url }}`;
+            const { data: comments } = await github.rest.issues.listComments({
+              ...context.repo, issue_number: context.issue.number });
+            const old = comments.find(c => c.body.startsWith('Préversion disponible'));
+            if (old) {
+              await github.rest.issues.updateComment({ ...context.repo, comment_id: old.id, body });
+            } else {
+              await github.rest.issues.createComment({ ...context.repo, issue_number: context.issue.number, body });
+            }
+
+  close_pull_request:
+    name: Suppression de la préversion
+    if: github.event_name == 'pull_request' && github.event.action == 'closed'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      - name: Supprimer le dossier pr-${{ github.event.number }}
+        run: |
+          az storage blob delete-batch --account-name "$STORAGE_ACCOUNT" --auth-mode login \
+            -s '$web' --pattern "pr-${{ github.event.number }}/*"
