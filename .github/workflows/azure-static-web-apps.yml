@@ -1,0 +1,55 @@
+name: CI/CD - Portail d'événements
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    types: [opened, synchronize, reopened, closed]
+    branches: [main]
+
+jobs:
+  # 1. Tests automatisés : s'exécutent sur chaque push et chaque pull request.
+  test:
+    name: Tests
+    if: github.event_name == 'push' || github.event.action != 'closed'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm test
+
+  # 2. Déploiement : uniquement si les tests ont réussi (needs: test).
+  #    - push sur main (fusion d'une PR)  -> environnement de production
+  #    - pull request ouverte/mise à jour -> environnement de préversion (URL commentée sur la PR)
+  build_and_deploy:
+    name: Déploiement Azure Static Web Apps
+    needs: test
+    if: github.event_name == 'push' || github.event.action != 'closed'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Déployer
+        id: deploy
+        uses: Azure/static-web-apps-deploy@v1
+        with:
+          azure_static_web_apps_api_token: ${{ secrets.AZURE_STATIC_WEB_APPS_API_TOKEN }}
+          repo_token: ${{ secrets.GITHUB_TOKEN }} # permet de commenter l'URL de préversion sur la PR
+          action: upload
+          app_location: src        # dossier du site
+          output_location: ""      # pas d'étape de build : on publie src tel quel
+          skip_app_build: true
+      - name: URL publiée
+        run: echo "Site disponible sur ${{ steps.deploy.outputs.static_web_app_url }}"
+
+  # 3. Fermeture d'une PR : suppression de l'environnement de préversion.
+  close_pull_request:
+    name: Suppression de la préversion
+    if: github.event_name == 'pull_request' && github.event.action == 'closed'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: Azure/static-web-apps-deploy@v1
+        with:
+          azure_static_web_apps_api_token: ${{ secrets.AZURE_STATIC_WEB_APPS_API_TOKEN }}
+          action: close

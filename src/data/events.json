@@ -1,0 +1,34 @@
+[
+  {
+    "id": "atelier-azure",
+    "titre": "Atelier : premiers pas sur Azure",
+    "date": "2027-01-15T14:00:00",
+    "lieu": "Salle B204",
+    "categorie": "Atelier",
+    "description": "Découverte du portail Azure et création d'une première ressource."
+  },
+  {
+    "id": "conf-devops",
+    "titre": "Conférence DevOps et CI/CD",
+    "date": "2027-02-03T10:00:00",
+    "lieu": "Amphithéâtre A",
+    "categorie": "Conférence",
+    "description": "Comment automatiser les tests et le déploiement avec GitHub Actions."
+  },
+  {
+    "id": "hackathon-cloud",
+    "titre": "Hackathon Cloud 24 h",
+    "date": "2027-03-12T09:00:00",
+    "lieu": "Campus, bâtiment C",
+    "categorie": "Hackathon",
+    "description": "24 heures pour construire une application cloud en équipe."
+  },
+  {
+    "id": "meetup-serverless",
+    "titre": "Meetup Serverless",
+    "date": "2026-11-20T18:30:00",
+    "lieu": "En ligne",
+    "categorie": "Meetup",
+    "description": "Retour d'expérience sur Azure Functions et les architectures sans serveur."
+  }
+]

@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Portail d'événements</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header>
+    <h1>Portail d'événements</h1>
+    <p>Ateliers, conférences et meetups à venir.</p>
+  </header>
+
+  <main>
+    <section class="filtres" aria-label="Filtres">
+      <input id="recherche" type="search" placeholder="Rechercher un événement…" aria-label="Rechercher">
+      <select id="categorie" aria-label="Catégorie">
+        <option value="toutes">Toutes les catégories</option>
+      </select>
+      <label><input id="a-venir" type="checkbox" checked> À venir seulement</label>
+    </section>
+
+    <p id="compteur" role="status">Chargement…</p>
+    <ul id="liste" class="grille"></ul>
+  </main>
+
+  <footer>Déployé avec Azure Static Web Apps et GitHub Actions</footer>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
