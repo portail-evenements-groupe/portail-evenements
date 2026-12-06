@@ -31,4 +31,12 @@
     "categorie": "Meetup",
     "description": "Retour d'expérience sur Azure Functions et les architectures sans serveur."
   }
+   {
+    "id": "IL_test",
+    "titre": "IL",
+    "date": "2026-11-20T18:30:00",
+    "lieu": "Class",
+    "categorie": "Class",
+    "description": "Retour d'expérience sur Azure Functions et les architectures sans serveur."
+  }
 ]
