@@ -30,5 +30,13 @@
     "lieu": "En ligne",
     "categorie": "Meetup",
     "description": "Retour d'expérience sur Azure Functions et les architectures sans serveur."
+  },
+  {
+    "id": "meetup-serverless",
+    "titre": "IL_test",
+    "date": "2026-11-20T18:30:00",
+    "lieu": "En ligne",
+    "categorie": "Meetup",
+    "description": "Retour d'expérience sur Azure Functions et les architectures sans serveur."
   }
 ]
