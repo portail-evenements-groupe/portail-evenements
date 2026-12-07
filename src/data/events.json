@@ -46,6 +46,14 @@
     "lieu": "En ligne",
     "categorie": "Meetup",
     "description": "Retour d'expérience sur Azure Functions et les architectures sans serveur."
+  },
+  {
+      "id": "il-test__3",
+      "titre": "IL_test2",
+      "date": "2027-04-21T18:30:00",
+    "lieu": "En ligne",
+    "categorie": "TEST",
+    "description": "Retour d'expérience sur Azure Functions et les architectures sans serveur."
   }
 
 ]
