@@ -32,31 +32,6 @@ npm start    # sert le site sur http://localhost:3000
 
 Ouvrir `index.html` directement (file://) ne fonctionne pas, car le navigateur bloque le chargement de `events.json` : il faut passer par un petit serveur comme `npm start`.
 
-## Pourquoi Azure Storage et pas Azure Static Web Apps
-
-Le sujet propose Azure Static Web Apps (plan Free). Sur notre abonnement **Azure for Students**, une stratégie imposée par Microsoft (*Allowed resource deployment regions*) refuse la création d'une Static Web App dans toutes les régions proposées. Nous utilisons donc l'option équivalente et gratuite (ou presque) : le **site web statique d'un compte de stockage Azure**, dans une région autorisée (`francecentral`). La chaîne CI/CD reste la même :
-
-| Static Web Apps | Ici (Azure Storage) |
-|---|---|
-| Environnement de préversion par PR | Dossier `pr-<n°>/` dans le conteneur `$web` |
-| Jeton de déploiement | Connexion OIDC GitHub → Azure (aucun secret de mot de passe) |
-| Suppression à la fermeture de la PR | Job `close_pull_request` qui supprime `pr-<n°>/` |
-
-## Mise en place sur Azure
-
-Toutes les commandes se lancent dans **Azure Cloud Shell** (Bash) depuis le portail.
-
-### 1. Compte de stockage avec site web statique
-
-```bash
-RG=rg-portail-evenements; LOC=francecentral; SA=portailevt$RANDOM
-az group create -n $RG -l $LOC
-az storage account create -n $SA -g $RG -l $LOC --sku Standard_LRS --kind StorageV2
-az storage blob service-properties update --account-name $SA --static-website   --index-document index.html --404-document index.html --auth-mode key
-az storage account show -n $SA -g $RG --query primaryEndpoints.web -o tsv   # URL du site
-```
-
-### 2. Identité GitHub (OIDC, sans mot de passe)
 
 ```bash
 REPO=<organisation>/<dépôt>
